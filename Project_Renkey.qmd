@@ -155,7 +155,7 @@ blood_cleaned <- blood_raw |>
          NLR = neutrophils/lymphocytes, #calculate NLR
          year_uid = as.factor(paste(year, uid, sep =
                                       "_"))) |> 
-  select(year_uid, year, date, neutrophils, lymphocytes, trypanosomes, NLR)
+  select(year_uid, year, date, neutrophils, lymphocytes, NLR)
 
 # clean allogroom dataset and calculate total allogrooms
 
@@ -334,7 +334,7 @@ MEASUREMENT (6 points):
    answers your question.
 -->
 
-Why this number: I used the grooming coefficient number to answer my question because it looks at the slope of the relationship between neutrophil to lymphocyte ratio and the total rate of allogrooming (both giving and receiving) across age class and breeding status groups (@fig-data). I will do this using a generalized linear mixed model that account for factors such as trypanosomes (a blood parasite), an individuals mass in august, the interaction between age class and sex (as well as individual, colony and year effects).   
+Why this number: I used the grooming coefficient number to answer my question because it looks at the slope of the relationship between neutrophil to lymphocyte ratio and the total rate of allogrooming (both giving and receiving) across age class and breeding status groups (@fig-data). I will do this using a generalized linear mixed model that account for factors such as an individuals mass in august, the interaction between age class and sex (as well as individual, colony and year effects).   
 
 ```{r}
 #| label: measure
@@ -381,28 +381,29 @@ marmots_nested <- marmots_nested |>
 
 ## use map() to fit a model to each group’s data. Each call gives you a whole fitted model, which goes into a list-column.
 
-marmots_nested <- marmots_nested |>
-  mutate(model = map(data, \(x) {
+marmot_model <- function(x) {
     glmmTMB(log(NLR) ~ scale(total_rate) +
-              trypanosomes +
               scale(massaug) +
               sex +
 #               (ageclass_breeding * sex) + # take this out for the homework assignment
              (1 | uid) +
              (1 | colony) +
              (1 | year), 
-             family = gaussian(link = "identity"),
+             family = gaussian(link  = "identity"),
              data = x)
-  }))
+  }
+
+marmots_nested <- marmots_nested |>
+  mutate(model = map(data, marmot_model))
 
 ## Then use map_vec() on that column to pull out coefficient for grooming.
 
 mapped_counts <- marmots_nested |>
-    mutate(grooming_coefficient = map_vec(model, measure))
+    mutate(slope = map_vec(model, measure))
 
 mapped_counts |>
     select(ageclass_breeding, n,
-           grooming_coefficient) |> slice_head(n = 4)
+           slope) |> slice_head(n = 4)
 
 summary(marmots_nested$model[[1]])
 summary(marmots_nested$model[[2]])
@@ -411,7 +412,6 @@ summary(marmots_nested$model[[4]])
 
 # take this part out for submission and save separately
 m1 <- glmmTMB(log(NLR) ~ scale(total_rate) +
-                trypanosomes +
                 scale(massaug) +
                (ageclass_breeding * sex) +
              (1 | uid) +
@@ -425,7 +425,7 @@ plot(simulateResiduals(m1))
 
 zero <- all_rates |>
   filter(NLR == 0) |>
-  select(year_uid, date, neutrophils, lymphocytes, NLR, trypanosomes)
+  select(year_uid, date, neutrophils, lymphocytes, NLR)
 ```
 
 # Possible worlds
@@ -452,45 +452,43 @@ How I build my worlds, and why: I am asking "how much could my number move?" whi
 
 make_world <- function(x) {
   x |>
-    group_by(ageclass_breeding, uid) |>
+    group_by(uid) |>
     nest() |>
-    group_by(ageclass_breeding) |>
-    slice_sample(prop = 1, replace = TRUE) |>
     ungroup() |>
+    slice_sample(prop = 1, replace = TRUE) |>
     unnest(data)
 }
 
-set.seed(26)
-one_world <- make_world(all_rates)
-
-nrow(all_rates)
-nrow(one_world)
-
 tic()
-worlds <- all_rates |>
-  group_by(uid) |>
-  nest() |>
-  ungroup() |>
-  slice_sample(prop = 1, replace = TRUE) |>
-  nest(data = everything("uid")) |>
-  unnest() |>
-  expand_grid(randomization = 1:100) |>
-  mutate(world = map(data, function(model) {
-    model |> group_by(ageclass_breeding) |> slice_sample(prop = 1, replace
-                                                         = TRUE)
-    })) |>
-    mutate(difference = map_vec(sample, height_diff))
+set.seed(67)
+worlds <- marmots_nested |>
+  select(ageclass_breeding, data) |>
+  expand_grid(randomization = 1:200) |>
+  mutate(world = map(data, make_world)) |>
+  mutate(model = map(world, marmot_model)) |>
+  mutate(slope = map_vec(model, measure))
 toc()
 
+### 48.258 sec elapsed
+
 worlds |>
+    group_by(ageclass_breeding) |>
     summarise(
-        lower = quantile(difference, 0.025),
-        upper = quantile(difference, 0.975)
+        min   = min(slope),
+        lower = quantile(slope, 0.025),
+        upper = quantile(slope, 0.975),
+        max   = max(slope),
     )
 ```
 
 ```{r}
 #| label: one-world
+
+set.seed(1)
+one_world <- make_world(all_rates)
+
+nrow(all_rates)
+nrow(one_world)
 
 ```
 
