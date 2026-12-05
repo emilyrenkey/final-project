@@ -48,19 +48,19 @@ library(glmmTMB)
 library(tidymodels)
 library(purrr)
 library(DHARMa)
-
-# load package managed by The Marmot Project to export data to .csv for accessibility
 library(ybamaRmot)
+
 # load and export blood smear data
 blood_raw <- ybamaRmot::tb_bloodcount |>
   subset(useful_smear == "1") |>
   filter(lymphocytes != 0) |>
+  filter(!(neutrophils == 0)) |>
   select(-c(platelets, comments, person, id, useful_smear))
 write_csv(blood_raw, "data/blood_raw.csv")
 # load and export all social data on allogrooming 
 allogroom_raw <- ybamaRmot::tb_socint |>
   subset(interac_type == "allogroom") |>
-  select(-c(jdate, time, location, uid_win, nb_indiv, obs,
+  select(-c(time, location, uid_win, nb_indiv, obs,
             ini_known))
 
 # chose not to take out obs with "initiator unknown" since for allogrooming this seems like a product of us not keeping track of that and no obs before 2021 have initiator known. 
@@ -75,6 +75,12 @@ surv_data <- ybamaRmot::tb_annualid |>
   ) |>
   merge(tb_colony, by = "col_area") |>
   select(year_uid, uid, colony, age, nboffspring, massjun, massaug)
+
+sex <- ybamaRmot::tb_id |>
+  select(uid, sex)
+
+surv_data <- surv_data |>
+  merge(sex, by = "uid")
 
 # add age class and breeding status
 
@@ -156,7 +162,7 @@ blood_cleaned <- blood_raw |>
 # pivot_longer to create a column for UID and assign marmots a status for whether they initiated or received allogrooming
 
 allogroom_cleaned <- allogroom_raw |>
-  select(year, date, col_area, uid_ini, uid_rec) |>
+  select(year, date, col_area, uid_ini, uid_rec, jdate) |>
   pivot_longer(
     cols = c(uid_ini, uid_rec),
     names_to = "role",
@@ -189,7 +195,6 @@ allogroom_NLR <- left_join(blood_cleaned, allogrooms_per_year, by = "year_uid")
 allogroom_NLR_surv <- inner_join(allogroom_NLR, surv_data, by = "year_uid")
 
 all_rates <- left_join(allogroom_NLR_surv, time_observed, by = c("year_uid", "colony"))
-
 
 # replace 'NA' with zeros for received, initiated and total allogrooms and calculate allogrooming rate
 all_rates <- all_rates |>
@@ -279,22 +284,19 @@ data_plot <- ggplot(data = all_rates,
   ) +
   scale_shape_manual(values = c(21, 22, 23)) +
   geom_smooth(method = "lm", 
-              colour = "black", fill
+              colour = "blue", fill
               = "grey70") +
   labs(
     x = "Allogrooming Rate (# of times allogrooming occurred / time observed)",
     y = "Neutrophil to lymphocyte ratio",
-    title = "Relationship between allogrooming and N:L"
+    title = "Are allogrooming rates and N:L ratios correlated?"
   ) +
-  facet_wrap(~ageclass) + 
-  +
+  facet_wrap(~ageclass_breeding) + 
   jtools::theme_nice() +
   theme(
         axis.text = element_text(size = 12),
         axis.title = element_text(size = 14),
-        plot.title = element_text(size = 16),
-        legend.title = element_blank(),
-        legend.position = "top"
+        plot.title = element_text(size = 16)
    )
 
 data_plot
@@ -316,8 +318,6 @@ ggsave(
   units = "in"
 )
 
-# NLR versus received allogrooming
-
 ```
 
 # Measurement
@@ -334,7 +334,7 @@ MEASUREMENT (6 points):
    answers your question.
 -->
 
-Why this number: I used the grooming coefficient number to answer my question because it looks at whether neutrophil to lymphocyte ratio is related to the total rate of allogrooming (both giving and receiving) across age and breeding status groups once you account for trypanosomes (a blood parasite), the number of offspring. 
+Why this number: I used the grooming coefficient number to answer my question because it looks at the slope of the relationship between neutrophil to lymphocyte ratio and the total rate of allogrooming (both giving and receiving) across age class and breeding status groups (@fig-data). I will do this using a generalized linear mixed model that account for factors such as trypanosomes (a blood parasite), an individuals mass in august, the interaction between age class and sex (as well as individual, colony and year effects).   
 
 ```{r}
 #| label: measure
@@ -349,7 +349,7 @@ measure <- function(model) {
 ```{r}
 #| label: measure-check
 
-# For the hand check, you don’t need to fit a GLMM by hand (sorry for the lack of clarity in the guideline). Fit one model on a small example, find the grooming coefficient in the model summary yourself, and check that your extraction function gives you that same number. If you resample, keep repeated measurements from the same marmot together rather than sampling them as independent rows.
+# Fit one model on a small example, find the grooming coefficient in the model summary yourself, and check that your extraction function gives you that same number. 
 
 tiny_data <- tibble(
   total_rate = c(0.2, 0.4, 0.6, 0.8),
@@ -358,9 +358,12 @@ tiny_data <- tibble(
 
 tiny_model <- glmmTMB(NLR ~ scale(total_rate),
                       data = tiny_data)
-unname(fixef(tiny_model)$cond["scale(total_rate)"])
+
+summary(tiny_model)
+# 0.10328
 
 measure(tiny_model)
+# 0.10328
 ```
 
 ```{r}
@@ -380,13 +383,15 @@ marmots_nested <- marmots_nested |>
 
 marmots_nested <- marmots_nested |>
   mutate(model = map(data, \(x) {
-   glmmTMB(NLR ~ scale(total_rate) +
-             trypanosomes +
-             nboffspring + 
+    glmmTMB(log(NLR) ~ scale(total_rate) +
+              trypanosomes +
+              scale(massaug) +
+              sex +
+#               (ageclass_breeding * sex) + # take this out for the homework assignment
              (1 | uid) +
              (1 | colony) +
              (1 | year), 
-             family = tweedie(link = "log"),
+             family = gaussian(link = "identity"),
              data = x)
   }))
 
@@ -394,6 +399,33 @@ marmots_nested <- marmots_nested |>
 
 mapped_counts <- marmots_nested |>
     mutate(grooming_coefficient = map_vec(model, measure))
+
+mapped_counts |>
+    select(ageclass_breeding, n,
+           grooming_coefficient) |> slice_head(n = 4)
+
+summary(marmots_nested$model[[1]])
+summary(marmots_nested$model[[2]])
+summary(marmots_nested$model[[3]])
+summary(marmots_nested$model[[4]]) 
+
+# take this part out for submission and save separately
+m1 <- glmmTMB(log(NLR) ~ scale(total_rate) +
+                trypanosomes +
+                scale(massaug) +
+               (ageclass_breeding * sex) +
+             (1 | uid) +
+             (1 | colony) +
+             (1 | year), 
+             family = gaussian(link = "identity"),
+             data = all_rates)
+summary(m1)
+plot(simulateResiduals(m1))
+
+
+zero <- all_rates |>
+  filter(NLR == 0) |>
+  select(year_uid, date, neutrophils, lymphocytes, NLR, trypanosomes)
 ```
 
 # Possible worlds
@@ -413,11 +445,48 @@ POSSIBLE WORLDS (10 points):
 4. Show one world next to the real data before you trust them all.
 -->
 
-How I build my worlds, and why:
+How I build my worlds, and why: I am asking "how much could my number move?" which means I will use a bootstrap method to obtain an interval. I will resample individual marmots (uid) in one of four groups (pup, yearling, breeding adult, nonbreeding adult) to account for non-independence of blood samples taken from the same marmot and to make sure each group has a similar number of sampling effort as the original dataset. 
 
 ```{r}
 #| label: worlds
 
+make_world <- function(x) {
+  x |>
+    group_by(ageclass_breeding, uid) |>
+    nest() |>
+    group_by(ageclass_breeding) |>
+    slice_sample(prop = 1, replace = TRUE) |>
+    ungroup() |>
+    unnest(data)
+}
+
+set.seed(26)
+one_world <- make_world(all_rates)
+
+nrow(all_rates)
+nrow(one_world)
+
+tic()
+worlds <- all_rates |>
+  group_by(uid) |>
+  nest() |>
+  ungroup() |>
+  slice_sample(prop = 1, replace = TRUE) |>
+  nest(data = everything("uid")) |>
+  unnest() |>
+  expand_grid(randomization = 1:100) |>
+  mutate(world = map(data, function(model) {
+    model |> group_by(ageclass_breeding) |> slice_sample(prop = 1, replace
+                                                         = TRUE)
+    })) |>
+    mutate(difference = map_vec(sample, height_diff))
+toc()
+
+worlds |>
+    summarise(
+        lower = quantile(difference, 0.025),
+        upper = quantile(difference, 0.975)
+    )
 ```
 
 ```{r}
@@ -456,7 +525,7 @@ At least 500 words for the whole report, and at least two figures.
 
 # Code authorship
 
-All code in this report is my own. I did not use AI for any part of this project. <!-- Katie Adler showed me where to find the allogrooming data in the database -->
+All code in this report is my own. I did not use AI for any part of this project. <!-- Katie Adler showed me where to find the allogrooming data in the database and helped me with the tiny tibble verification for my function, Henri and I troubleshooted together and discussed the logic behind function development -->
 
 # References
 
