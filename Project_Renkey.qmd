@@ -48,57 +48,61 @@ library(glmmTMB)
 library(tidymodels)
 library(purrr)
 library(DHARMa)
-library(ybamaRmot)
+library(knitr)
+#library(ybamaRmot) #package that contains all data used in this analysis, exported into .csv files for external review
+```
 
-# load and export blood smear data
-blood_raw <- ybamaRmot::tb_bloodcount |>
-  subset(useful_smear == "1") |>
-  filter(lymphocytes != 0) |>
-  filter(!(neutrophils == 0)) |>
-  select(-c(platelets, comments, person, id, useful_smear))
-write_csv(blood_raw, "data/blood_raw.csv")
-# load and export all social data on allogrooming 
-allogroom_raw <- ybamaRmot::tb_socint |>
-  subset(interac_type == "allogroom") |>
-  select(-c(time, location, uid_win, nb_indiv, obs,
-            ini_known))
-
-# chose not to take out obs with "initiator unknown" since for allogrooming this seems like a product of us not keeping track of that and no obs before 2021 have initiator known. 
-write_csv(allogroom_raw, "data/allogroom_raw.csv") 
-
-#calculate each marmot’s age in each year from function in marmot package.
-surv_data <- ybamaRmot::tb_annualid |>
-  mutate(
-    age      = ybamaRmot::fn_age(ybamaRmot::tb_annualid),
-    year     = as.numeric(year),
-    year_uid = as.factor(paste(year, uid, sep = "_"))
-  ) |>
-  merge(tb_colony, by = "col_area") |>
-  select(year_uid, uid, colony, age, nboffspring, massjun, massaug)
-
-sex <- ybamaRmot::tb_id |>
-  select(uid, sex)
-
-surv_data <- surv_data |>
-  merge(sex, by = "uid")
-
-# add age class and breeding status
-
-surv_data <- surv_data |>
-  mutate(
-    nboffspring = replace_na(nboffspring, 0), 
-    ageclass = case_when(
-      age < 1  ~ "Pup",
-      age == 1 ~ "Yearling",
-      age > 1  ~ "Adult"),
-    ageclass_breeding = case_when(
-      age < 1                    ~ "Pup",
-      age == 1                   ~ "Yearling",
-      age > 1 & nboffspring >= 1 ~ "Breeding",
-      age > 1 & nboffspring == 0 ~ "Nonbreeding")
-  )
-
-write_csv(surv_data, "data/surv_data.csv")
+*DO NOT RUN* This code chunk produced the .csv files used in the analysis. 
+```{r}
+# # load and export blood smear data
+# blood_raw <- ybamaRmot::tb_bloodcount |>
+#   subset(useful_smear == "1") |>
+#   filter(lymphocytes != 0) |>
+#   filter(!(neutrophils == 0)) |>
+#   select(-c(platelets, comments, person, id, useful_smear))
+# write_csv(blood_raw, "data/blood_raw.csv")
+# # load and export all social data on allogrooming 
+# allogroom_raw <- ybamaRmot::tb_socint |>
+#   subset(interac_type == "allogroom") |>
+#   select(-c(time, location, uid_win, nb_indiv, obs,
+#             ini_known))
+# 
+# # chose not to take out obs with "initiator unknown" since for allogrooming this seems like a product of us not keeping track of that and no obs before 2021 have initiator known. 
+# write_csv(allogroom_raw, "data/allogroom_raw.csv") 
+# 
+# #calculate each marmot’s age in each year from function in marmot package.
+# surv_data <- ybamaRmot::tb_annualid |>
+#   mutate(
+#     age      = ybamaRmot::fn_age(ybamaRmot::tb_annualid),
+#     year     = as.numeric(year),
+#     year_uid = as.factor(paste(year, uid, sep = "_"))
+#   ) |>
+#   merge(tb_colony, by = "col_area") |>
+#   select(year_uid, uid, colony, age, nboffspring, massjun, massaug)
+# 
+# sex <- ybamaRmot::tb_id |>
+#   select(uid, sex)
+# 
+# surv_data <- surv_data |>
+#   merge(sex, by = "uid")
+# 
+# # add age class and breeding status
+# 
+# surv_data <- surv_data |>
+#   mutate(
+#     nboffspring = replace_na(nboffspring, 0), 
+#     ageclass = case_when(
+#       age < 1  ~ "Pup",
+#       age == 1 ~ "Yearling",
+#       age > 1  ~ "Adult"),
+#     ageclass_breeding = case_when(
+#       age < 1                    ~ "Pup",
+#       age == 1                   ~ "Yearling",
+#       age > 1 & nboffspring >= 1 ~ "Breeding",
+#       age > 1 & nboffspring == 0 ~ "Nonbreeding")
+#   )
+# 
+# write_csv(surv_data, "data/surv_data.csv")
 ```
 
 ::: {.callout-note}
@@ -118,7 +122,7 @@ GitHub repository link: https://github.com/emilyrenkey/final-project.git
 <!--
 QUESTION (4 points), in one or two paragraphs:
 
-Allogrooming has been shown to alleviate stress in many species, and neutrophil-to-lymphocyte ratios serve as a physiological marker of chronic stress. Yellow-bellied marmots (*Marmota flaviventer*), are facultatively social, meaning they can live either alone or in groups, and may shift between the two (cite!!!!!!!). Providing insights into the association between allogrooming and NLR could show a potential health benefit of affiliative social behavior. The data for this analysis come from a long-term study population of yellow-bellied marmots located in and around the Rocky Mountain Biological Laboratory in Gothic, CO [@ybamaRmot]. 
+Allogrooming has been shown to alleviate stress in many species, and neutrophil-to-lymphocyte ratios serve as a physiological marker of chronic stress. Yellow-bellied marmots (*Marmota flaviventer*, hereafter marmots), are facultatively social, meaning they can live either alone or in groups, and may shift between the two (cite!!!!!!!). Providing insights into the association between allogrooming and NLR could show a potential health benefit of affiliative social behavior. The data for this analysis come from a long-term study population of yellow-bellied marmots located in and around the Rocky Mountain Biological Laboratory in Gothic, CO [@ybamaRmot]. 
 
 I used four datasets to create a file containing all of the necessary information for this analysis. The final dataframe, 'allogroom_NLR_full' shows one row per NLR value. Allogrooming is calculated as a rate, where the number of times an individual was observed by a researcher giving allogrooming, receiving allogrooming and the total number of both, in a year is divided by the total time that marmot was observed . The NLR for each sample was determined by counting white blood cells until a total of 100 white blood cells were counted or until 30 min had passed, whichever occurred first. 
 
@@ -244,7 +248,7 @@ give_receive <- ggplot(data = all_rates,
 give_receive
 
 ggsave(
-  filename = "Renkey_fig_data.png", 
+  filename = "Renkey_fig_allo.png", 
   plot = give_receive, 
   width = 10, 
   height = 8, 
@@ -253,7 +257,7 @@ ggsave(
 )
 
 ggsave(
-  filename = "Renkey_fig_data.pdf",
+  filename = "Renkey_fig_allo.pdf",
   plot = give_receive,
   width = 10,
   height = 8,
@@ -272,13 +276,9 @@ color-blind readers. Refer to it in the text as @fig-data.
 #| label: fig-data
 #| fig-cap: "Replace with a caption that says what the figure shows."
 
-
-# Time spent allogrooming versus time spent receiving allogrooming 
-
-
 data_plot <- ggplot(data = all_rates,
        aes(x = total_rate, 
-           y = NLR)
+           y = log(NLR))
        ) + 
   geom_point(aes(colour = ageclass_breeding), size = 1, alpha = .6, position = position_jitter(width = 0.2, height = 2)
   ) +
@@ -287,22 +287,25 @@ data_plot <- ggplot(data = all_rates,
               colour = "blue", fill
               = "grey70") +
   labs(
-    x = "Allogrooming Rate (# of times allogrooming occurred / time observed)",
-    y = "Neutrophil to lymphocyte ratio",
-    title = "Are allogrooming rates and N:L ratios correlated?"
+    x = "Allogrooming Rate (# of times allogrooming occurred / total hours observed)",
+    y = "Log of Neutrophil to Lymphocyte Ratio",
+    title = "Are marmot allogrooming rates and N:L ratios correlated?"
   ) +
   facet_wrap(~ageclass_breeding) + 
   jtools::theme_nice() +
   theme(
         axis.text = element_text(size = 12),
         axis.title = element_text(size = 14),
-        plot.title = element_text(size = 16)
+        plot.title = element_text(size = 16),
+        legend.position = "top",
+        legend.title = element_blank(),
+        legend.text = element_text(size = 12)
    )
 
 data_plot
 
 ggsave(
-  filename = "Renkey_fig_data_2.png", 
+  filename = "Renkey_fig_data.png", 
   plot = data_plot, 
   width = 10, 
   height = 8, 
@@ -311,7 +314,7 @@ ggsave(
 )
 
 ggsave(
-  filename = "Renkey_fig_data_2.pdf",
+  filename = "Renkey_fig_data.pdf",
   plot = data_plot,
   width = 10,
   height = 8,
@@ -334,7 +337,7 @@ MEASUREMENT (6 points):
    answers your question.
 -->
 
-Why this number: I used the grooming coefficient number to answer my question because it looks at the slope of the relationship between neutrophil to lymphocyte ratio and the total rate of allogrooming (both giving and receiving) across age class and breeding status groups (@fig-data). I will do this using a generalized linear mixed model that account for factors such as an individuals mass in august, the interaction between age class and sex (as well as individual, colony and year effects).   
+Why this number: I used the grooming coefficient to answer my question because it is the slope of the relationship between neutrophil to lymphocyte ratio and the total rate of allogrooming (both giving and receiving) across age class and breeding status groups (@fig-data). I will do this using a generalized linear mixed model that account for factors such as an individuals mass in august, the interaction between age class and sex (as well as individual, colony and year effects).   
 
 ```{r}
 #| label: measure
@@ -387,8 +390,7 @@ marmot_model <- function(x) {
               sex +
 #               (ageclass_breeding * sex) + # take this out for the homework assignment
              (1 | uid) +
-             (1 | colony) +
-             (1 | year), 
+             (1 | colony),
              family = gaussian(link  = "identity"),
              data = x)
   }
@@ -415,8 +417,7 @@ m1 <- glmmTMB(log(NLR) ~ scale(total_rate) +
                 scale(massaug) +
                (ageclass_breeding * sex) +
              (1 | uid) +
-             (1 | colony) +
-             (1 | year), 
+             (1 | colony),
              family = gaussian(link = "identity"),
              data = all_rates)
 summary(m1)
@@ -463,22 +464,14 @@ tic()
 set.seed(67)
 worlds <- marmots_nested |>
   select(ageclass_breeding, data) |>
-  expand_grid(randomization = 1:200) |>
+  expand_grid(randomization = 1:500) |>
   mutate(world = map(data, make_world)) |>
   mutate(model = map(world, marmot_model)) |>
   mutate(slope = map_vec(model, measure))
 toc()
 
-### 48.258 sec elapsed
+### 115.091 sec elapsed
 
-worlds |>
-    group_by(ageclass_breeding) |>
-    summarise(
-        min   = min(slope),
-        lower = quantile(slope, 0.025),
-        upper = quantile(slope, 0.975),
-        max   = max(slope),
-    )
 ```
 
 ```{r}
@@ -487,8 +480,8 @@ worlds |>
 set.seed(1)
 one_world <- make_world(all_rates)
 
-nrow(all_rates)
-nrow(one_world)
+nrow(all_rates) # 1926
+nrow(one_world) # 1816
 
 ```
 
@@ -499,25 +492,76 @@ as @fig-worlds.
 
 ```{r}
 #| label: fig-worlds
-#| fig-cap: "Replace with a caption that says what the figure shows."
+#| fig-cap: "The distribution of grooming slopes across 500 bootsrap worlds. The panels represent the four different breeding groups (breeding adults, nonbreeding adults, yearlings and pups).  The vertical red line marks the observed slope from the real dataset."
+
+fig_worlds <- ggplot(data = worlds, aes(x = slope)) +
+                     geom_histogram() +
+                       labs(
+                         x = "Grooming slope",
+                         y = "Number of Bootstraps",
+                         title = ""
+                         ) +
+                       geom_vline(data = mapped_counts,
+                                  aes(xintercept = slope),
+                                  color = "red",
+                                  linewidth = 1.5) +
+                       facet_wrap(~ageclass_breeding) + 
+                       jtools::theme_nice() +
+                       theme(
+                         axis.text = element_text(size = 12),
+                         axis.title = element_text(size = 14),
+                         plot.title = element_text(size = 16)
+                         )
+
+fig_worlds
+
+ggsave(
+  filename = "Renkey_fig_worlds.png", 
+  plot = data_plot, 
+  width = 10, 
+  height = 8, 
+  units = "in",
+  device = ragg::agg_png
+)
+
+ggsave(
+  filename = "Renkey_fig_worlds.pdf",
+  plot = data_plot,
+  width = 10,
+  height = 8,
+  units = "in"
+)
 
 ```
 
 # Answer
 
-<!--
-ANSWER (4 points):
-- The answer to your question, with numbers from your possible worlds
-  (summarize them in a table, @tbl-worlds).
-- Your interpretation: what does it mean, and how does it compare with your
-  prediction?
-- One limitation and one next step.
-At least 500 words for the whole report, and at least two figures.
--->
+My question looked at the association between neutrophil-to-lymphocyte ratio (NLR) and rates of allogrooming in a facultatively social mammal, the yellow-bellied marmot. To answer this question, I looked at grooming slopes across four age and breeding classes of marmots (@fig-worlds, @tbl-worlds). 
+
+In both breeding (n = 453) and nonbreeding (n = 459) adults, and in yearlings (n = 949), there was no association between log NLR and total allogrooming rate (tbl-worlds; @fig-worlds). This means I failed to reject the null hypothesis (Breeding: -0.001 [-0.107, 0.137], Nonbreeding: -0.032 [-0.149, 0.042], Yearling: 0.062 [-0.038, 0.076]). 
+
+In blood samples from pups (n = 65), allogrooming rate was positively associated with log(NLR) (observed slope = 0.270, 95% bootsrap CI [0.067, 0.445]; @tbl-worlds). Therefore for pups, I reject the null hypothesis that there is no association between the rate of allogrooming and neutrophil-to-lymphocyte ratios. This supports my alternative hypothesis that individuals under stress may attract more grooming. Specifically, while correlative, this might show that pups with lower immune health may seek out or be subject to receive from conspecifics, more affiliative grooming.
+
+A limitation of this research question was that the small sample size of the pup dataset. Pups were the only age class that showed an association between NLR and allogrooming. However, this was the smallest dataset with only two years of data from 56 individuals. Fecal glucocorticoid metabolites (FGMs) drive the slower shift in NLR. Therefore, my next step will be looking at FGMs in relation to allogrooming rates across age classes to see if there is an association between shorter-term hormonal stress response and whether it is comproble to my NLR results. 
+
 
 ```{r}
 #| label: tbl-worlds
-#| tbl-cap: "Replace with a caption for your results table."
+#| tbl-cap: "Allogrooming slopes on NLR ."
+
+worlds_table <- worlds |>
+    group_by(ageclass_breeding) |>
+    summarise(
+        min   = min(slope),
+        lower = quantile(slope, 0.025),
+        upper = quantile(slope, 0.975),
+        max   = max(slope),
+    )
+
+mapped_counts |>
+  select(ageclass_breeding, n, slope) |>
+  left_join(worlds_table, by = "ageclass_breeding") |>
+  knitr::kable(digits = 3)
 
 ```
 
